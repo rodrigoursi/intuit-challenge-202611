@@ -66,13 +66,33 @@ public class ConsultasController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = consulta.Id }, consulta);
     }
 
-    [HttpGet("cancelar/{id}")]
+    [HttpPost("{id}/confirmar")]
+    public async Task<IActionResult> ConfirmarConsulta(int id)
+    {
+        var consulta = await _context.Consultas.FindAsync(id);
+        if (consulta == null) return NotFound();
+
+        if (consulta.Estado != EstadoConsulta.Pendiente)
+            return BadRequest(new { mensaje = "Solo se puede confirmar una consulta en estado Pendiente." });
+
+        if (consulta.FechaHora.Date != DateTime.Now.Date)
+            return BadRequest(new { mensaje = "Solo se pueden confirmar consultas del día en curso." });
+
+        consulta.Estado = EstadoConsulta.Confirmado;
+        await _context.SaveChangesAsync();
+        return Ok(consulta);
+    }
+
+    [HttpPost("{id}/cancelar")]
     public async Task<IActionResult> CancelarConsulta(int id)
     {
         var consulta = await _context.Consultas.FindAsync(id);
         if (consulta == null) return NotFound();
 
-        if (consulta.FechaHora - DateTime.Now < TimeSpan.FromHours(23))
+        if (consulta.Estado != EstadoConsulta.Pendiente)
+            return BadRequest(new { mensaje = "Solo se puede cancelar una consulta en estado Pendiente." });
+
+        if (consulta.FechaHora - DateTime.Now < TimeSpan.FromHours(24))
             return BadRequest(new { mensaje = "No se puede cancelar con menos de 24 horas de anticipación." });
 
         consulta.Estado = EstadoConsulta.Cancelado;
@@ -85,6 +105,9 @@ public class ConsultasController : ControllerBase
     {
         var consulta = await _context.Consultas.FindAsync(id);
         if (consulta == null) return NotFound();
+
+        if (consulta.Estado != EstadoConsulta.Pendiente)
+            return BadRequest(new { mensaje = "Solo se puede marcar inasistencia de una consulta en estado Pendiente." });
 
         if (consulta.FechaHora > DateTime.Now)
             return BadRequest(new { mensaje = "No se puede registrar una inasistencia sobre una consulta futura." });
@@ -100,6 +123,12 @@ public class ConsultasController : ControllerBase
         var consulta = await _context.Consultas.FindAsync(id);
         if (consulta == null) return NotFound();
 
+        if (consulta.Estado != EstadoConsulta.Confirmado)
+            return BadRequest(new { mensaje = "Solo se puede atender una consulta en estado Confirmado." });
+
+        if (consulta.FechaHora.Date > DateTime.Now.Date)
+            return BadRequest(new { mensaje = "No se pueden registrar atenciones de consultas futuras." });
+
         if (!consulta.FechaHora.IsInCurrentYear())
             return BadRequest(new { mensaje = "Solo se pueden registrar atenciones de consultas del año en curso." });
 
@@ -107,20 +136,4 @@ public class ConsultasController : ControllerBase
         await _context.SaveChangesAsync();
         return Ok(consulta);
     }
-
-    [HttpPut("{id}/estado")]
-    public async Task<IActionResult> ActualizarEstado(int id, [FromBody] ActualizarEstadoRequest request)
-    {
-        var consulta = await _context.Consultas.FindAsync(id);
-        if (consulta == null) return NotFound();
-
-        consulta.Estado = request.Estado;
-        await _context.SaveChangesAsync();
-        return Ok(consulta);
-    }
-}
-
-public class ActualizarEstadoRequest
-{
-    public EstadoConsulta Estado { get; set; }
 }

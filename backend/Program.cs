@@ -1,10 +1,17 @@
 using Microsoft.EntityFrameworkCore;
+using ConsultasPlan.Configuration;
 using ConsultasPlan.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=consultas.db"));
+
+builder.Services.AddOptions<TurnosOptions>()
+    .Bind(builder.Configuration.GetSection(TurnosOptions.Seccion))
+    .Validate(options => options.DuracionTurno > 0,
+        "La duración del turno debe ser mayor a cero.")
+    .ValidateOnStart();
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {

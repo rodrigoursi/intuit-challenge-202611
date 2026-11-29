@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using ConsultasPlan.Configuration;
 using ConsultasPlan.Data;
+using ConsultasPlan.DTOs;
 using ConsultasPlan.Models;
 using ConsultasPlan.Helpers;
 
@@ -11,10 +15,12 @@ namespace ConsultasPlan.Controllers;
 public class ConsultasController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IOptions<TurnosOptions> _turnosOptions;
 
-    public ConsultasController(AppDbContext context)
+    public ConsultasController(AppDbContext context, IOptions<TurnosOptions> turnosOptions)
     {
         _context = context;
+        _turnosOptions = turnosOptions;
     }
 
     [HttpGet]
@@ -39,32 +45,86 @@ public class ConsultasController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> CrearConsulta([FromBody] Consulta consulta)
+    public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaDto dto)
     {
-        var afiliado = await _context.Afiliados.FindAsync(consulta.AfiliadoId);
-        if (afiliado == null)
-            return NotFound(new { mensaje = "Afiliado no encontrado." });
+        if (dto.FechaHora <= DateTime.Now)
+            return BadRequest(new { mensaje = "La fecha y hora de la consulta debe ser posterior a la fecha y hora actual." });
 
-        if (afiliado.Bloqueado)
-            return BadRequest(new { mensaje = "El afiliado se encuentra bloqueado para agendar consultas." });
+        var fechaHora = dto.FechaHora!.Value;
+        var duracionTurno = _turnosOptions.Value.DuracionTurno;
 
-        var profesionalExiste = await _context.Profesionales.AnyAsync(p => p.Id == consulta.ProfesionalId);
-        if (!profesionalExiste)
-            return NotFound(new { mensaje = "Profesional no encontrado." });
+        var limiteInferior = fechaHora.AddMinutes(-duracionTurno);
+        var limiteSuperior = fechaHora.AddMinutes(duracionTurno);
 
-        var consultaConflicto = await _context.Consultas.AnyAsync(c =>
-            c.ProfesionalId == consulta.ProfesionalId &&
-            c.FechaHora == consulta.FechaHora &&
-            c.Estado != EstadoConsulta.Cancelado);
-        if (consultaConflicto)
-            return BadRequest(new { mensaje = "El profesional ya tiene una consulta en ese horario." });
+        try
+        {
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(
+                    System.Data.IsolationLevel.Serializable);
 
-        consulta.FechaCreacion = DateTime.UtcNow;
-        consulta.Estado = EstadoConsulta.Pendiente;
-        _context.Consultas.Add(consulta);
-        await _context.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetById), new { id = consulta.Id }, consulta);
+            var afiliado = await _context.Afiliados.FindAsync(dto.AfiliadoId!.Value);
+            if (afiliado == null)
+                return NotFound(new { mensaje = "Afiliado no encontrado." });
+
+            if (afiliado.Bloqueado)
+                return BadRequest(new { mensaje = "El afiliado se encuentra bloqueado para agendar consultas." });
+
+            var profesionalExiste = await _context.Profesionales.AnyAsync(p => p.Id == dto.ProfesionalId!.Value);
+            if (!profesionalExiste)
+                return NotFound(new { mensaje = "Profesional no encontrado." });
+
+            var profesionalOcupado = await _context.Consultas.AnyAsync(c =>
+                c.ProfesionalId == dto.ProfesionalId!.Value &&
+                c.Estado != EstadoConsulta.Cancelado &&
+                c.FechaHora > limiteInferior &&
+                c.FechaHora < limiteSuperior);
+            if (profesionalOcupado)
+                return BadRequest(new { mensaje = "El profesional ya tiene una consulta en ese rango horario." });
+
+            var afiliadoOcupado = await _context.Consultas.AnyAsync(c =>
+                c.AfiliadoId == dto.AfiliadoId!.Value &&
+                c.Estado != EstadoConsulta.Cancelado &&
+                c.FechaHora > limiteInferior &&
+                c.FechaHora < limiteSuperior);
+            if (afiliadoOcupado)
+                return BadRequest(new { mensaje = "El afiliado ya tiene una consulta en ese rango horario." });
+
+            var consulta = new Consulta
+            {
+                AfiliadoId = dto.AfiliadoId!.Value,
+                ProfesionalId = dto.ProfesionalId!.Value,
+                FechaHora = dto.FechaHora!.Value,
+                Modalidad = dto.Modalidad!.Value,
+                Motivo = dto.Motivo ?? string.Empty,
+                FechaCreacion = DateTime.UtcNow,
+                Estado = EstadoConsulta.Pendiente
+            };
+
+            _context.Consultas.Add(consulta);
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return CreatedAtAction(nameof(GetById), new { id = consulta.Id }, consulta);
+        }
+        catch (Exception ex) when (EsErrorBloqueoSqlite(ex))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { mensaje = "No fue posible procesar el agendamiento en este momento. Intente nuevamente." });
+        }
     }
+
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
+
+    private static bool EsErrorBloqueoSqlite(Exception ex)
+        => ex switch
+        {
+            SqliteException sqlite => sqlite.SqliteErrorCode is SqliteBusy or SqliteLocked,
+            DbUpdateException dbUpdate =>
+                dbUpdate.InnerException is SqliteException inner &&
+                inner.SqliteErrorCode is SqliteBusy or SqliteLocked,
+            _ => false
+        };
 
     [HttpPost("{id}/confirmar")]
     public async Task<IActionResult> ConfirmarConsulta(int id)

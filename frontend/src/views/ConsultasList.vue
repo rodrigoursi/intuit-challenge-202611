@@ -58,7 +58,7 @@ export default {
   },
   methods: {
     formatFecha(fecha) {
-      return new Date(fecha).toLocaleString('es-AR')
+      return new Date(fecha).toLocaleString('es-AR', { hour12: false })
     },
     async cancelar(id) {
       await consultasApi.cancelar(id)

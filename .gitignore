@@ -2,6 +2,7 @@
 backend/bin/
 backend/obj/
 backend/*.db
+!backend/consultas.db
 backend/*.db-shm
 backend/*.db-wal
 

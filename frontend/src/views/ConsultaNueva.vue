@@ -35,7 +35,8 @@
         <label>Motivo</label>
         <input type="text" v-model="form.motivo" placeholder="Motivo de la consulta" />
       </div>
-      <button type="submit">Confirmar consulta</button>
+          <button type="submit">Agendar consulta</button>
+
     </form>
   </div>
 </template>

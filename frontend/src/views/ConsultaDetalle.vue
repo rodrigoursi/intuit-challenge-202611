@@ -46,7 +46,7 @@ export default {
   },
   methods: {
     formatFecha(fecha) {
-      return new Date(fecha).toLocaleString('es-AR')
+      return new Date(fecha).toLocaleString('es-AR', { hour12: false })
     },
     mensajeError(error) {
       return error?.response?.data?.mensaje || 'Error al procesar la solicitud'

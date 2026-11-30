@@ -12,6 +12,7 @@
           <th>Plan</th>
           <th>Consultas usadas</th>
           <th>Bloqueado</th>
+          <th>Estado</th>
           <th>Acciones</th>
         </tr>
       </thead>
@@ -29,7 +30,12 @@
             <span v-else style="color: #388e3c">No</span>
           </td>
           <td>
-            <button class="btn-danger" @click="eliminar(a.id)">Eliminar</button>
+            <span v-if="a.isActive" style="color: #388e3c">Activo</span>
+            <span v-else style="color: #d32f2f">Inactivo</span>
+          </td>
+          <td>
+            <button v-if="a.isActive" class="btn-danger" @click="darDeBaja(a.id)">Dar de baja</button>
+            <span v-if="!a.isActive" style="color: #666; font-size: 12px">Inactivo</span>
           </td>
         </tr>
       </tbody>
@@ -57,12 +63,35 @@ export default {
     }
   },
   methods: {
-    async eliminar(id) {
+    async darDeBaja(id) {
+      if (!confirm('¿Seguro que desea dar de baja este afiliado?')) return
       try {
-        await afiliadosApi.delete(id)
-        this.afiliados = this.afiliados.filter(a => a.id !== id)
-      } catch {
-        alert('Error al procesar la solicitud')
+        const res = await afiliadosApi.delete(id)
+        // 204 No Content: baja exitosa, actualizar estado a inactivo manteniendo en la lista
+        if (res.status === 204) {
+          const afiliado = this.afiliados.find(a => a.id === id)
+          if (afiliado) {
+            afiliado.isActive = false
+          }
+          return
+        }
+      } catch (error) {
+        if (error.response) {
+          // Error con respuesta del servidor
+          const status = error.response.status
+          // Priorizar mensajes devueltos por el backend
+          if (status === 404) {
+            alert('Afiliado no encontrado.')
+          } else if (status === 409) {
+            alert(error.response.data?.mensaje || 'No se puede dar de baja un afiliado con consultas pendientes o confirmadas.')
+          } else if (status === 503) {
+            alert(error.response.data?.mensaje || 'No fue posible procesar la baja del afiliado en este momento. Intente nuevamente.')
+          } else {
+            alert('Error ' + status + ': ' + (error.response.data?.mensaje || error.message))
+          }
+        } else {
+          alert('Error al procesar la solicitud')
+        }
       }
     }
   }

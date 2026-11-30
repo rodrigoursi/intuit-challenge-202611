@@ -61,7 +61,8 @@ export default {
   async mounted() {
     try {
       const [aRes, pRes] = await Promise.all([afiliadosApi.getAll(), profesionalesApi.getAll()])
-      this.afiliados = aRes.data
+      // Filtrar solo afiliados activos para el selector
+      this.afiliados = aRes.data.filter(a => a.isActive)
       this.profesionales = pRes.data
     } catch {
       alert('Error al procesar la solicitud')
@@ -78,8 +79,27 @@ export default {
           motivo: this.form.motivo
         })
         this.$router.push('/consultas')
-      } catch {
-        alert('Error al procesar la solicitud')
+      } catch (error) {
+        if (error.response) {
+          const status = error.response.status
+          if (status === 409) {
+            alert(error.response.data?.mensaje || 'No se puede agendar una consulta para un afiliado inactivo o con restricciones.')
+          } else if (status === 400) {
+        const errors = error.response.data?.errors
+
+        if (errors && Object.keys(errors).length > 0) {
+            alert(Object.values(errors).flat().join('\n'))
+        } else {
+            alert(error.response.data?.mensaje || 'Error de validación en la solicitud.')
+        }
+          } else if (status === 503) {
+            alert(error.response.data?.mensaje || 'No fue posible procesar el agendamiento en este momento. Intente nuevamente.')
+          } else {
+            alert('Error ' + status + ': ' + (error.response.data?.mensaje || error.message))
+          }
+        } else {
+          alert('Error al procesar la solicitud')
+        }
       }
     }
   }

@@ -29,8 +29,10 @@ public class ConsultasController : ControllerBase
     public async Task<IActionResult> GetAll()
     {
         var consultas = await _context.Consultas
+            .AsNoTracking()
             .Include(c => c.Afiliado)
             .Include(c => c.Profesional)
+            .OrderByDescending(c => c.FechaHora)
             .ToListAsync();
         return Ok(consultas);
     }
@@ -39,6 +41,7 @@ public class ConsultasController : ControllerBase
     public async Task<IActionResult> GetById(int id)
     {
         var consulta = await _context.Consultas
+            .AsNoTracking()
             .Include(c => c.Afiliado)
             .Include(c => c.Profesional)
             .FirstOrDefaultAsync(c => c.Id == id);

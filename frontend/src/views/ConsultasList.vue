@@ -110,6 +110,8 @@ export default {
         return
       }
 
+      if (!window.confirm('¿Seguro que desea cancelar esta consulta?')) return
+
       this.errorOperacion = null
       this.mensajeExito = null
       this.cancelandoId = id

@@ -18,7 +18,10 @@ public class SedesController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var sedes = await _context.Sedes.ToListAsync();
+        var sedes = await _context.Sedes
+            .AsNoTracking()
+            .OrderBy(s => s.Nombre)
+            .ToListAsync();
         return Ok(sedes);
     }
 }

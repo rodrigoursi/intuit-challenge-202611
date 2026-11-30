@@ -2,6 +2,14 @@
   <div>
     <h2>Afiliados</h2>
     <p>Los cupos corresponden a consultas de nutrición presencial del año y mes actuales.</p>
+
+    <p v-if="cargando && afiliados.length === 0">Cargando afiliados...</p>
+    <p v-else-if="errorCarga && afiliados.length === 0" class="msg msg-error" style="white-space: pre-line">{{ errorCarga }}</p>
+    <p v-else-if="!cargando && !errorCarga && afiliados.length === 0">No hay afiliados registrados.</p>
+
+    <div v-if="mensajeExito" class="msg msg-success" style="white-space: pre-line">{{ mensajeExito }}</div>
+    <div v-if="errorOperacion" class="msg msg-error" style="white-space: pre-line">{{ errorOperacion }}</div>
+
     <table v-if="afiliados.length">
       <thead>
         <tr>
@@ -37,37 +45,89 @@
             <span v-else style="color: #d32f2f">Inactivo</span>
           </td>
           <td>
-            <button v-if="a.isActive" class="btn-danger" @click="darDeBaja(a.id)">Dar de baja</button>
+            <button
+              v-if="a.isActive"
+              class="btn-danger"
+              :disabled="bajandoId !== null || cargando"
+              @click="darDeBaja(a.id)"
+            >
+              {{ bajandoId === a.id ? 'Procesando baja...' : 'Dar de baja' }}
+            </button>
             <span v-if="!a.isActive" style="color: #666; font-size: 12px">Inactivo</span>
           </td>
         </tr>
       </tbody>
     </table>
-    <p v-else>No hay afiliados registrados.</p>
   </div>
 </template>
 
 <script>
 import { afiliadosApi } from '../services/api'
+import { obtenerMensajeError } from '../utils/errores'
 
 export default {
   name: 'AfiliadosList',
   data() {
     return {
-      afiliados: []
+      afiliados: [],
+      cargando: true,
+      errorCarga: null,
+      errorOperacion: null,
+      mensajeExito: null,
+      bajandoId: null
     }
   },
   async mounted() {
     try {
-      const res = await afiliadosApi.getAll()
-      this.afiliados = res.data
-    } catch {
-      alert('Error al procesar la solicitud')
+      await this.cargarAfiliados()
+    } catch (e) {
+      // El error ya fue registrado en errorCarga por cargarAfiliados.
     }
   },
   methods: {
+    async cargarAfiliados() {
+      this.cargando = true
+      this.errorCarga = null
+      try {
+        const res = await afiliadosApi.getAll()
+        this.afiliados = res.data
+        return res.data
+      } catch (error) {
+        this.errorCarga = obtenerMensajeError(error, 'No fue posible cargar los afiliados.')
+        throw error
+      } finally {
+        this.cargando = false
+      }
+    },
+    mensajeErrorBaja(error) {
+      const status = error?.response?.status
+      let mensajePorDefecto = 'No fue posible dar de baja al afiliado.'
+
+      if (status === 400) {
+        mensajePorDefecto = 'Error de validación en la solicitud.'
+      } else if (status === 404) {
+        mensajePorDefecto = 'Afiliado no encontrado.'
+      } else if (status === 409) {
+        mensajePorDefecto = 'No se puede dar de baja un afiliado con consultas pendientes o confirmadas.'
+      } else if (status === 503) {
+        mensajePorDefecto = 'No fue posible procesar la baja del afiliado en este momento. Intente nuevamente.'
+      } else if (error?.request && !error?.response) {
+        mensajePorDefecto = 'No fue posible comunicarse con el servidor. Intente nuevamente.'
+      }
+
+      return obtenerMensajeError(error, mensajePorDefecto)
+    },
     async darDeBaja(id) {
+      if (this.bajandoId !== null || this.cargando) {
+        return
+      }
+
       if (!confirm('¿Seguro que desea dar de baja este afiliado?')) return
+
+      this.errorOperacion = null
+      this.mensajeExito = null
+      this.bajandoId = id
+
       try {
         const res = await afiliadosApi.delete(id)
         // 204 No Content: baja exitosa, actualizar estado a inactivo manteniendo en la lista
@@ -76,27 +136,25 @@ export default {
           if (afiliado) {
             afiliado.isActive = false
           }
-          return
+          this.mensajeExito = 'El afiliado se dio de baja correctamente.'
         }
       } catch (error) {
-        if (error.response) {
-          // Error con respuesta del servidor
-          const status = error.response.status
-          // Priorizar mensajes devueltos por el backend
-          if (status === 404) {
-            alert('Afiliado no encontrado.')
-          } else if (status === 409) {
-            alert(error.response.data?.mensaje || 'No se puede dar de baja un afiliado con consultas pendientes o confirmadas.')
-          } else if (status === 503) {
-            alert(error.response.data?.mensaje || 'No fue posible procesar la baja del afiliado en este momento. Intente nuevamente.')
-          } else {
-            alert('Error ' + status + ': ' + (error.response.data?.mensaje || error.message))
-          }
-        } else {
-          alert('Error al procesar la solicitud')
-        }
+        this.errorOperacion = this.mensajeErrorBaja(error)
+      } finally {
+        this.bajandoId = null
       }
     }
   }
 }
 </script>
+
+<style scoped>
+.msg {
+  padding: 10px 14px;
+  border-radius: 4px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.msg-error   { background: #f8d7da; color: #721c24; }
+.msg-success { background: #d4edda; color: #155724; }
+</style>

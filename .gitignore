@@ -2,6 +2,7 @@
 backend/bin/
 backend/obj/
 backend/*.db
+!backend/consultas.db
 backend/*.db-shm
 backend/*.db-wal
 
@@ -12,3 +13,8 @@ frontend/dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# Visual Studio
+.vs/
+*.user
+*.suo

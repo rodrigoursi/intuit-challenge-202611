@@ -1,10 +1,27 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using ConsultasPlan.Configuration;
 using ConsultasPlan.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite("Data Source=consultas.db"));
+    options.UseSqlite("Data Source=consultas.db;Foreign Keys=True"));
+
+builder.Services.AddOptions<TurnosOptions>()
+    .Bind(builder.Configuration.GetSection(TurnosOptions.Seccion))
+    .Validate(options => options.DuracionTurno > 0,
+        "La duración del turno debe ser mayor a cero.")
+    .ValidateOnStart();
+
+builder.Services.AddOptions<PoliticaCuposOptions>()
+    .Bind(builder.Configuration.GetSection(PoliticaCuposOptions.Seccion))
+    .Validate(options => options.LimiteAnual > 0,
+        "El límite anual de cupos debe ser mayor a cero.")
+    .Validate(options => options.LimiteMensual > 0,
+        "El límite mensual de cupos debe ser mayor a cero.")
+    .ValidateOnStart();
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
@@ -31,9 +48,26 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var services = scope.ServiceProvider;
+    var politicaCuposOptions = services.GetRequiredService<IOptions<PoliticaCuposOptions>>().Value;
+    var db = services.GetRequiredService<AppDbContext>();
+    var logger = app.Services.GetRequiredService<ILogger<Program>>();
+
     db.Database.EnsureCreated();
     DbSeeder.Seed(db);
+
+    if (politicaCuposOptions.RecalcularAlInicio)
+    {
+        try
+        {
+            CuposReconciliador.Reconciliar(db, logger);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error durante la reconciliación de cupos de nutrición presencial.");
+            throw;
+        }
+    }
 }
 
 app.UseSwagger();

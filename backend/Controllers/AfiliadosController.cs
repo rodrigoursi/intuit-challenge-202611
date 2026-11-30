@@ -33,6 +33,7 @@ public class AfiliadosController : ControllerBase
         var limiteMensual = _politicaCuposOptions.Value.LimiteMensual;
 
         var afiliados = await _context.Afiliados
+            .OrderBy(a => a.NombreCompleto)
             .Select(a => new
             {
                 a.Id,
@@ -62,7 +63,9 @@ public class AfiliadosController : ControllerBase
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
-        var afiliado = await _context.Afiliados.FindAsync(id);
+        var afiliado = await _context.Afiliados
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == id);
         if (afiliado == null) return NotFound();
         return Ok(afiliado);
     }

@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using System.Data;
+using ConsultasPlan.Configuration;
 using ConsultasPlan.Data;
 using ConsultasPlan.DTOs;
 using ConsultasPlan.Models;
@@ -13,16 +15,47 @@ namespace ConsultasPlan.Controllers;
 public class AfiliadosController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IOptions<PoliticaCuposOptions> _politicaCuposOptions;
 
-    public AfiliadosController(AppDbContext context)
+    public AfiliadosController(AppDbContext context, IOptions<PoliticaCuposOptions> politicaCuposOptions)
     {
         _context = context;
+        _politicaCuposOptions = politicaCuposOptions;
     }
 
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var afiliados = await _context.Afiliados.ToListAsync();
+        var ahora = DateTime.Now;
+        var anioActual = ahora.Year;
+        var mesActual = ahora.Month;
+        var limiteAnual = _politicaCuposOptions.Value.LimiteAnual;
+        var limiteMensual = _politicaCuposOptions.Value.LimiteMensual;
+
+        var afiliados = await _context.Afiliados
+            .Select(a => new
+            {
+                a.Id,
+                a.NombreCompleto,
+                a.DNI,
+                a.Email,
+                a.Telefono,
+                a.Plan,
+                a.Bloqueado,
+                a.FechaBloqueo,
+                a.createdAt,
+                a.isActive,
+                CupoAnualOcupado = _context.CuposAfiliados
+                    .Where(c => c.AfiliadoId == a.Id && c.Anio == anioActual)
+                    .Sum(c => (int?)c.CuposOcupados) ?? 0,
+                LimiteAnual = limiteAnual,
+                CupoMensualOcupado = _context.CuposAfiliados
+                    .Where(c => c.AfiliadoId == a.Id && c.Anio == anioActual && c.Mes == mesActual)
+                    .Sum(c => (int?)c.CuposOcupados) ?? 0,
+                LimiteMensual = limiteMensual
+            })
+            .ToListAsync();
+
         return Ok(afiliados);
     }
 

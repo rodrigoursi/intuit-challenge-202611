@@ -66,6 +66,9 @@ public class ConsultasController : ControllerBase
             if (afiliado == null)
                 return NotFound(new { mensaje = "Afiliado no encontrado." });
 
+            if (!afiliado.isActive)
+                return Conflict(new { mensaje = "No se puede agendar una consulta para un afiliado inactivo." });
+
             if (afiliado.Bloqueado)
                 return BadRequest(new { mensaje = "El afiliado se encuentra bloqueado para agendar consultas." });
 
